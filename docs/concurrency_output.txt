@@ -1,0 +1,19 @@
+Before: assignment rows for ticket 9
+0
+Session A assigned ticket 9 to technician 1 and is holding the ticket lock.
+Session B is assigning ticket 9 to technician 2.
+Timing is on.
+ new_assignment_id 
+-------------------
+                13
+(1 row)
+
+Time: 3000.474 ms (00:03.000)
+After: assignment history for ticket 9
+  full_name   | is_active 
+--------------+-----------
+ Maria Santos | f
+ Raj Patel    | t
+(2 rows)
+
+Active assignments for ticket 9: 1

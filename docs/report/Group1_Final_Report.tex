@@ -1,0 +1,318 @@
+% =====================================================================
+% Group1_Final_Report.tex -- CSCE 5350 final project report
+% IEEEtran conference layout (US letter).
+% Build:  pdflatex Group1_Final_Report.tex   (run twice)
+% Tables come from docs/test_results.csv via make_tables.py;
+% the ER figure comes from make_er_diagram.py.
+% =====================================================================
+\documentclass[conference,letterpaper]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[scaled=.92]{helvet}
+\usepackage{courier}
+\usepackage[expansion=false]{microtype}
+\usepackage{graphicx}
+\usepackage{balance}
+\usepackage{booktabs,array}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+
+% ---------- Spacing ----------
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{0pt}
+\setlist{nosep,leftmargin=1.3em,itemsep=1pt}
+\flushbottom
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+
+% ---------- captions ----------
+
+% ---------- code listings ----------
+\lstdefinestyle{sql}{
+  language=SQL, basicstyle=\ttfamily\fontsize{6.4}{7.4}\selectfont,
+  keywordstyle=\bfseries, commentstyle=\itshape\color{black!60},
+  columns=fullflexible, keepspaces=true, breaklines=true, showstringspaces=false,
+  frame=lines, framerule=0.3pt, xleftmargin=1pt, xrightmargin=1pt,
+  aboveskip=3pt, belowskip=2pt,
+  morekeywords={FUNCTION,TRIGGER,RETURNS,PLPGSQL,LANGUAGE,EXCEPTION,RAISE,BEFORE,AFTER,EXECUTE,FOR,EACH,ROW,UPDATE,BEGIN,COMMIT,PERFORM,INTO,IF,THEN,END,LEFT,WITH,EXISTS},
+  captionpos=b
+}
+\lstset{style=sql}
+\renewcommand{\lstlistingname}{Listing}
+
+\newcommand{\code}[1]{{\fontsize{8.4}{10}\selectfont\ttfamily #1}}
+\hyphenation{assign-ment assign-ments tech-ni-cian tech-ni-cians}
+
+\begin{document}
+
+% ---------------------------------------------------------------------
+% Title block (spans both columns)
+% ---------------------------------------------------------------------
+\title{Help-Desk Ticket System\\
+\large A PostgreSQL Database for Tickets, Assignments, and Resolutions}
+\author{\IEEEauthorblockN{Dyuthisree Marigidda and Precious Ihedoro}
+\IEEEauthorblockA{Group 1, CSCE 5350 Fundamentals of Database Systems, Fall 2026\\
+University of North Texas\\
+\url{https://github.com/Ihuoma-mp3/Group1_CSCE5350_FA26}}}
+\maketitle
+
+\begin{abstract}
+Organizations that handle technical support through email and spreadsheets lose track of who reported what, who is working on it, and how it was resolved. This project builds a relational database for a help desk used by employees and customers who submit tickets, technicians who resolve them, and a manager who monitors workload. The completed system is a PostgreSQL 16 database of seven tables (users, technicians, assets, tickets, assignments, status history, and resolutions) with four stored functions for the main operations (create, assign, resolve, and close a ticket), three triggers, and two views. Its main features are foreign-key and CHECK enforcement, an automatic status audit trail, preserved reassignment history, and reports for the ticket queue, technician workload, and average time from creation to resolution. A business rule, enforced by a trigger, prevents a ticket from being closed before a resolution is recorded. We loaded 12 sample tickets and ran 21 automated tests (9 normal and 12 invalid or edge cases); all 21 passed, and deliberately removing three rules made the matching tests fail, which shows that the tests detect violations. A two-session experiment showed that a row lock makes concurrent assignment of one ticket safe. The project demonstrates how keys, constraints, triggers, and transactions keep shared data consistent.
+\end{abstract}
+
+\begin{IEEEkeywords}
+relational database, PostgreSQL, ER model, integrity constraints, transactions, help desk
+\end{IEEEkeywords}
+
+\section{Introduction}
+A help desk receives a steady stream of requests: a laptop will not boot, a printer jams, a customer cannot sign in. When these requests live in email threads and spreadsheets, three things go wrong. Requests get lost, nobody is sure who owns a request, and managers cannot see how busy each technician is or how long problems stay open. This project addresses the problem by storing the complete life of every support ticket in a relational database.
+
+\subsection{Intended Users}
+Three groups use the system. \emph{Employees and customers} report problems and follow their status. \emph{Help-desk technicians} receive assignments, update ticket status, and record resolutions. A \emph{help-desk manager} monitors open tickets and technician workload.
+
+\subsection{Project Objective}
+The objective is to design and implement a normalized PostgreSQL database that (1) stores users, technicians, assets, tickets, assignments, status changes, and resolutions; (2) enforces the help desk's rules inside the database instead of relying on every user to follow them; and (3) answers management questions with SQL. We then demonstrate correctness with sample data and automated tests.
+
+\subsection{Main Operations}
+The system supports four operations, each implemented as a stored function:
+\begin{itemize}
+\item \textbf{Create} a ticket (a user reports an issue, optionally about an asset).
+\item \textbf{Assign or reassign} a ticket to a technician.
+\item \textbf{Resolve} a ticket by recording the fix and setting its status to Resolved.
+\item \textbf{Close} a ticket after a resolution exists. The typical workflow is Open $\rightarrow$ In Progress $\rightarrow$ Resolved $\rightarrow$ Closed.
+\end{itemize}
+The four reports proposed at the start of the project cover the active queue, technician workload, time to resolution, and frequently reported assets. The database also reports time to close by priority and identifies unassigned tickets.
+
+% =====================================================================
+\section{Database Design}
+\subsection{Entities and Relationships}
+Fig.~\ref{fig:er} maps the submitted proposal's seven conceptual entities to the final PostgreSQL tables~\cite{proposal}. It labels the primary and foreign keys and draws each relationship independently at both ends. A \textsc{User} submits zero or many \textsc{Ticket}s, and every ticket has exactly one submitter (1:N). A ticket optionally references one \textsc{Asset}, while an asset can appear on many tickets. Every history row belongs to one ticket. The diagram shows the foreign-key cardinality of zero or many history rows per ticket, and the insert trigger creates the first row in the normal workflow. A ticket has zero or one resolution, with one required when the ticket is closed. The relationship between tickets and technicians is many-to-many, because a ticket can be reassigned over time and a technician works many tickets. We resolved it with the \textsc{Assignment} entity, which sits between the two and carries its own attributes (\code{assigned\_at}, \code{unassigned\_at}), so reassignment history is preserved.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.93\textwidth]{er_diagram.pdf}
+\caption{Final ER diagram derived from the submitted proposal (crow's-foot notation, with primary and foreign keys).}
+\label{fig:er}
+\end{figure*}
+
+\subsection{Relational Tables}
+Each entity became one table (TABLE~\ref{tab:schema}). All primary keys are integer identity columns generated by PostgreSQL. Natural candidates such as \code{email} and \code{asset\_tag} are declared \code{UNIQUE} but are not used as keys because they can change.
+
+\begin{table*}[!t]
+\centering
+\caption{Relational tables, keys, and main constraints}
+\label{tab:schema}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{@{}>{\ttfamily}l >{\ttfamily}l >{\raggedright\arraybackslash}p{2.08in} >{\raggedright\arraybackslash}p{2.61in}@{}}
+\toprule
+\textrm{\textbf{Table}} & \textrm{\textbf{Primary key}} & \textbf{Foreign keys (on delete)} & \textbf{Other important constraints}\\
+\midrule
+users & user\_id & --- & \code{email} UNIQUE NOT NULL; \code{user\_type} must be Employee or Customer\\
+technicians & technician\_id & --- & \code{email} UNIQUE NOT NULL; \code{is\_active} NOT NULL, default TRUE\\
+assets & asset\_id & --- & \code{asset\_tag} UNIQUE NOT NULL\\
+tickets & ticket\_id & \code{user\_id} $\rightarrow$ users (RESTRICT); \code{asset\_id} $\rightarrow$ assets (RESTRICT, optional) & \code{title} NOT NULL; \code{priority} and \code{status} limited to fixed lists by CHECK; \code{closed\_at} is set exactly when status is Closed\\
+assignments & assignment\_id & \code{ticket\_id} $\rightarrow$ tickets (CASCADE); \code{technician\_id} $\rightarrow$ technicians (RESTRICT) & at most one active assignment per ticket (partial unique index); \code{unassigned\_at} $\geq$ \code{assigned\_at}\\
+status\_history & history\_id & \code{ticket\_id} $\rightarrow$ tickets (CASCADE) & \code{new\_status} CHECK; trigger records ticket status changes\\
+resolutions & resolution\_id & \code{ticket\_id} $\rightarrow$ tickets (CASCADE) & \code{ticket\_id} UNIQUE (so a ticket has 0..1 resolution); summary NOT NULL\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Design Decisions and Normalization}
+\textbf{Separate tables instead of one flat sheet.} A flat ``ticket sheet'' would repeat the user's email, the asset's description, and the technician's name on every row, so one change would have to be made in many places. Putting each fact in exactly one table means every non-key column depends only on its table's key (third normal form), which removes those update anomalies.
+
+\textbf{One \code{users} table for employees and customers.} They have the same attributes, so a \code{user\_type} column avoids two near-identical tables. \code{department} is nullable, and is left blank for the sample customers.
+
+\textbf{Assignments keep history.} Reassigning a ticket ends the old row (\code{unassigned\_at}) and inserts a new one instead of overwriting the technician. A partial unique index allows only one row per ticket with \code{unassigned\_at IS NULL}.
+
+\textbf{Resolutions in their own table.} Tickets without a recorded fix have no resolution row. A separate 0..1 table stores the summary and resolution timestamp when a fix is entered.
+
+\textbf{One deliberate redundancy.} \code{tickets.status} repeats what the newest \code{status\_history} row says. We kept it so common reports need no lookup in the history table, and a trigger keeps the two consistent.
+
+\textbf{Delete rules.} Users, technicians, and assets use RESTRICT because deleting them would erase history. A ticket's own child rows (assignments, history, resolution) use CASCADE because they have no meaning without the ticket.
+
+% =====================================================================
+\section{Implementation and Database Functionality}
+\subsection{DBMS, Language, and Tools}
+We used PostgreSQL 16~\cite{pgdocs} (tested on 16.15) through its \code{psql} command line, with plain SQL and PL/pgSQL for triggers and stored functions. We chose to build no separate application layer, so the project stays focused on the database. Lucidchart was used for the first ER draft~\cite{lucid}. The source files are organized for GitHub. A Bash script (\code{run\_all.sh}) rebuilds the database, runs every demo, and runs the tests. This report was typeset in \LaTeX{} using IEEEtran~\cite{ieeetran}.
+
+\subsection{How Users Interact with the Database}
+Users work in \code{psql}. They \emph{write} through four stored functions, \code{create\_ticket}, \code{assign\_ticket}, \code{resolve\_ticket}, and \code{close\_ticket}, and \emph{read} through two views, \code{v\_ticket\_board} (every ticket with submitter, asset, and current technician) and \code{v\_technician\_workload}, or through the queries in \code{03\_queries.sql}. Each function runs inside the caller's transaction, so it either completes fully or changes nothing.
+
+\subsection{Representative SQL Operations}
+\textbf{Join.} Listing~\ref{lst:join} lists each ticket with its submitter, optional asset, and current technician. It uses one inner join and three left joins, because a ticket may have no asset and a new ticket may have no technician yet.
+
+\begin{lstlisting}[caption={Join (abridged from \code{03\_queries.sql}).},label={lst:join}]
+SELECT t.ticket_id, t.title, u.full_name AS submitted_by,
+       a.asset_tag, tech.full_name AS technician
+FROM tickets t
+JOIN users u              ON u.user_id = t.user_id
+LEFT JOIN assets a        ON a.asset_id = t.asset_id
+LEFT JOIN assignments asg ON asg.ticket_id = t.ticket_id
+                         AND asg.unassigned_at IS NULL
+LEFT JOIN technicians tech
+       ON tech.technician_id = asg.technician_id;
+\end{lstlisting}
+
+\textbf{Proposal reports.} Query Q2 shows 2 Open and 4 In Progress tickets. The workload view counts current assignments on all non-closed tickets, including the one Resolved ticket awaiting closure. Query Q5 ranks frequently reported assets. LAP-1001 leads with 3 tickets, followed by PRN-2001 with 2.
+
+\textbf{Time to resolution.} Query Q11 joins tickets with their resolution records and averages \code{resolved\_at - created\_at}. The sample returns 27.25 hours across 6 tickets with recorded resolutions, including ticket 7, which is still Resolved.
+
+\textbf{Time to close.} Listing~\ref{lst:agg} computes the average time to close by priority. On the sample data it returned High 42.4 h (2 tickets), Medium 26.0 h (2), and Low 2.5 h (1).
+
+\begin{lstlisting}[caption={Aggregation: average hours to close.},label={lst:agg}]
+SELECT priority, COUNT(*) AS closed_tickets,
+       ROUND(AVG(EXTRACT(EPOCH FROM
+             (closed_at - created_at)) / 3600), 1)
+             AS avg_hours_to_close
+FROM tickets WHERE status = 'Closed'
+GROUP BY priority;
+\end{lstlisting}
+
+\textbf{Subquery, CTE, and view.} A \code{NOT EXISTS} subquery (Listing~\ref{lst:sub}) finds open or in-progress tickets that have no current technician; it returned tickets 9 and 11. A CTE named \code{workload} computes each active technician's open tickets and keeps those above the average; on the sample data only Chen Wu (3 open tickets) qualifies. The view \code{v\_technician\_workload} stores the workload report so managers can query it by name; it shows Chen Wu 3, Maria Santos 1, Raj Patel 1, and Alex Rivera 0.
+
+\begin{lstlisting}[caption={Subquery: tickets with no current technician.},label={lst:sub}]
+SELECT t.ticket_id, t.title
+FROM tickets t
+WHERE t.status IN ('Open', 'In Progress')
+  AND NOT EXISTS (SELECT 1 FROM assignments asg
+        WHERE asg.ticket_id = t.ticket_id
+          AND asg.unassigned_at IS NULL);
+\end{lstlisting}
+
+\textbf{Insert, update, delete.} \code{04\_operations\_demo.sql} registers a new user (INSERT), creates a ticket through \code{create\_ticket}, raises its priority (UPDATE), and moves it through assignment, resolution, and closing. It then shows a DELETE of a user who has no tickets succeeding (Farid Hassan) and a DELETE of a user who has tickets being refused by the foreign key.
+
+\subsection{The Team's Technical Work}
+The project started with the team's help-desk topic and ER design. The implementation maps that design to seven PostgreSQL tables, adds the ticket lifecycle functions, and tests both successful operations and rule violations. Claude assisted with drafting the SQL, tests, ER figure, and report~\cite{claude}. ChatGPT assisted with revising the shell scripts, running independent verification on PostgreSQL 16.15, and preparing the report and presentation materials~\cite{chatgpt}.
+
+% =====================================================================
+\section{Data Integrity and Transaction}
+\subsection{Key and Constraint Enforcement}
+\textbf{Primary keys} guarantee that every row is uniquely identifiable. \textbf{Foreign keys} guarantee that a ticket always points to a real user, that an assignment points to a real ticket and technician, and so on. \textbf{NOT NULL} protects required facts such as a ticket's title, submitter, and status. \textbf{UNIQUE} stops duplicate emails and asset tags and limits each ticket to one resolution. \textbf{CHECK} limits \code{priority}, \code{status}, and \code{user\_type} to fixed lists and ties \code{closed\_at} to the Closed status (TABLE~\ref{tab:schema}).
+
+\subsection{Business Rule: No Closing Without a Resolution}
+The central rule is: \emph{a ticket cannot be closed until a resolution has been recorded for it.} A CHECK constraint cannot look at another table, so a trigger enforces it (Listing~\ref{lst:rule}). It fires before any insert or status change on \code{tickets}, so the rule holds no matter which program or person issues the statement. Three more rules are enforced the same way: a ticket has at most one active assignment (partial unique index), new assignments may go only to active technicians (trigger), and a ticket's \code{closed\_at} is filled exactly when its status is Closed (CHECK).
+
+\begin{lstlisting}[caption={Trigger that enforces the closing rule.},label={lst:rule}]
+CREATE FUNCTION fn_require_resolution_to_close()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.status = 'Closed' AND NOT EXISTS
+     (SELECT 1 FROM resolutions
+      WHERE ticket_id = NEW.ticket_id) THEN
+    RAISE EXCEPTION 'Ticket % cannot be closed without
+      a recorded resolution', NEW.ticket_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END; $$;
+CREATE TRIGGER trg_require_resolution_to_close
+  BEFORE INSERT OR UPDATE OF status ON tickets
+  FOR EACH ROW
+  EXECUTE FUNCTION fn_require_resolution_to_close();
+\end{lstlisting}
+
+\begin{table*}[!t]
+\centering
+\caption{Selected test results (all 21 results are in Appendix A)}
+\label{tab:tests}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{@{}>{\raggedleft\arraybackslash}p{0.2in} >{\raggedright\arraybackslash}p{0.45in} >{\raggedright\arraybackslash}p{1.65in} >{\raggedright\arraybackslash}p{1.9in} >{\raggedright\arraybackslash}p{1.9in} >{\raggedright\arraybackslash}p{0.38in}@{}}
+\toprule
+\textbf{No.} & \textbf{Type} & \textbf{Test case} & \textbf{Expected result} & \textbf{Actual result} & \textbf{Status}\\
+\midrule
+\input{tests_main.tex}\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Multi-Step Transaction: Assigning a Ticket}
+Assigning or reassigning a ticket is the most consistency-sensitive operation. \code{assign\_ticket} performs four steps (Listing~\ref{lst:assign}): lock the ticket row, end the current assignment, insert the new assignment, and move an Open ticket to In Progress. All four steps succeed together or none of them takes effect. A full ticket lifecycle can also be wrapped in one explicit transaction: \code{BEGIN; SELECT assign\_ticket(13,1); SELECT resolve\_ticket(13,'...'); SELECT close\_ticket(13); COMMIT;}.
+
+\begin{lstlisting}[float=tb,caption={Core steps of \code{assign\_ticket} (abridged).},label={lst:assign}]
+SELECT status INTO v_status FROM tickets
+ WHERE ticket_id = p_ticket_id FOR UPDATE;  -- lock
+UPDATE assignments SET unassigned_at = now()
+ WHERE ticket_id = p_ticket_id
+   AND unassigned_at IS NULL;               -- step 1
+INSERT INTO assignments (ticket_id, technician_id)
+ VALUES (p_ticket_id, p_technician_id);     -- step 2
+UPDATE tickets SET status = 'In Progress'
+ WHERE ticket_id = p_ticket_id;   -- step 3, if Open
+\end{lstlisting}
+
+We tested this operation in two ways. \emph{Rollback:} reassigning ticket 4 to a deactivated technician fails at step 2, after step 1 has already ended the old assignment. Afterwards ticket 4 was still assigned to its original technician, so the half-finished work was undone. \emph{Concurrency:} two sessions assigned the same ticket at the same time. Session A took the lock and held it for 3 s. Session B started once A was holding the lock. B completed in about 3.0 s, and the ticket ended with exactly one active assignment and two assignments in history. When we removed \code{FOR UPDATE} for comparison, B instead failed with a unique-violation error from the partial index. The index therefore still prevented bad data, and the lock is what lets both requests succeed in order~\cite{pglock,pgpartial}.
+
+% =====================================================================
+\section{Testing and Results}
+\subsection{Sample Data}
+The sample data was loaded through the system's own workflow (every ticket inserted as Open, then moved forward), so the triggers produced the audit trail. It contains 6 users (4 employees, 2 customers), 4 technicians (1 deactivated), 6 assets, and 12 tickets: 5 Closed, 1 Resolved, 4 In Progress, and 2 Open. There are 11 assignments (ticket 5 was reassigned), 6 resolutions, and 33 status-history rows. One user and one asset have no tickets, and four tickets have no asset, to exercise outer joins and optional relationships.
+
+\subsection{How We Checked Correctness}
+\code{05\_tests.sql} runs 21 automated tests on fresh sample data and records each expected and actual result in a \code{test\_results} table. \emph{Normal} tests call the real operations and compare the outcome. \emph{Invalid} tests run a statement that must fail and pass only if PostgreSQL rejects it with the specific error code for that rule (for example 23503 for a foreign-key violation and 23514 for a CHECK or trigger violation). To confirm the tests can actually fail, we deliberately broke three rules and re-ran them. Dropping the closing-rule trigger failed exactly the test for that rule. Dropping the one-active-assignment index failed the second-active-assignment test and the failed-reassignment test. Changing a foreign key from RESTRICT to CASCADE failed the delete-protection test, plus three later tests whose data the cascade had deleted.
+
+
+\subsection{Results}
+TABLE~\ref{tab:tests} lists five normal and five invalid cases; the complete set of nine normal and twelve invalid cases is in Appendix~A. All 21 tests passed. The normal cases show the whole ticket lifecycle working: a ticket is created as Open, assigned, reassigned, resolved, and closed, and the status history records Open, In Progress, Resolved, and Closed in order. The invalid cases show the database refusing every rule violation we tried, including closing a ticket with no resolution, creating a ticket for a nonexistent user, deleting a user who still has tickets, giving a ticket a second active assignment, and assigning to an inactive technician. The failed reassignment left no partial change.
+
+% =====================================================================
+\section{Discussion and Limitations}
+\textbf{What worked well.} Putting rules in the database (CHECK constraints, triggers, and foreign keys) enforced the tested rules at their corresponding write operations. Loading the sample data through the real workflow tested the triggers from the start. The automated tests are quick to rerun after any schema change, and the deliberate-breakage check gave us confidence that a passing test means something.
+
+\textbf{Problems and how we resolved them.} (1)~The concurrency experiment showed that, without a lock, two simultaneous assignments of one ticket make the second request fail. We added \code{FOR UPDATE} to the assignment, resolution, and closing functions and kept the unique index as a backstop. (2)~The demo and test scripts change data, and the sample data uses fixed IDs, so rerunning them could break results or later inserts. The runner reloads the schema and sample data before each stage, and the sample-data script advances every identity counter past the largest loaded ID. (3)~The original concurrency script depended on GNU date and an implicit database name. The revised script uses \code{psql} timing and takes the target database explicitly. The runner disables paging so the test output can be read without stopping the script.
+
+\textbf{Limitations.} The system has no user interface or login, and \code{psql} users can see every ticket, so a customer-facing version would need roles and row-level security. The database restricts allowable status values and checks for a resolution when a ticket is closed. Direct table writes can bypass parts of the workflow, such as the step in the closing function that ends the active assignment. Closing a ticket ends its active assignment, so a closed ticket shows no \emph{current} technician; who worked it is available only from the assignment history, and the resolution does not record who resolved it. The tests used 12 tickets, so we took no performance measurements.
+
+\textbf{Future work.} Add a web interface (for example with FastAPI or Streamlit), PostgreSQL roles with row-level security, due dates and escalation by priority, ticket comments and attachments, a \code{resolved\_by} technician on each resolution, a table of allowed status transitions, and performance tests with generated data.
+
+% =====================================================================
+\balance
+\section{Conclusion}
+The team completed a working help-desk database: seven normalized tables, four stored functions, three triggers, two views, a set of representative queries, and 21 automated tests that all pass. The project demonstrated the main database concepts of the course: ER modeling and the resolution of a many-to-many relationship, mapping to relational tables with primary and foreign keys, normalization, joins, aggregation, subqueries, CTEs, and views, integrity constraints and triggers, and transactions with locking. We learned that the most valuable rules are the ones the database enforces itself, that a test is only trustworthy if you have seen it fail, and that concurrency problems are invisible until two sessions are tried at once.
+
+% =====================================================================
+\begin{thebibliography}{9}
+\footnotesize
+\bibitem{pgdocs} PostgreSQL Global Development Group, ``PostgreSQL 16 Documentation.'' [Online]. Available: \url{https://www.postgresql.org/docs/16/}
+\bibitem{pgtrig} PostgreSQL Global Development Group, ``CREATE TRIGGER,'' in \emph{PostgreSQL 16 Documentation}. [Online]. Available: \url{https://www.postgresql.org/docs/16/sql-createtrigger.html}
+\bibitem{pgpartial} PostgreSQL Global Development Group, ``Partial Indexes,'' in \emph{PostgreSQL 16 Documentation}. [Online]. Available: \url{https://www.postgresql.org/docs/16/indexes-partial.html}
+\bibitem{pglock} PostgreSQL Global Development Group, ``Explicit Locking,'' in \emph{PostgreSQL 16 Documentation}. [Online]. Available: \url{https://www.postgresql.org/docs/16/explicit-locking.html}
+\bibitem{proposal} D. Marigidda and P. Ihedoro, \emph{Project Proposal: Help Desk Ticket System}, CSCE 5350, University of North Texas, Fall 2026. Submitted course proposal.
+\bibitem{lucid} Lucid Software Inc., ``Lucidchart.'' [Online]. Available: \url{https://www.lucidchart.com}
+\bibitem{claude} Anthropic, ``Claude,'' AI assistant used to help draft SQL scripts, tests, the final ER figure, and report text, 2026. [Online]. Available: \url{https://claude.ai}
+\bibitem{ieeetran} M. Shell, \emph{IEEEtran}, IEEE \LaTeX{} class. [Online]. Available: \url{https://ctan.org/pkg/ieeetran}
+\bibitem{chatgpt} OpenAI, \emph{ChatGPT}, AI assistant used for script revisions, independent verification, and report and presentation preparation, 2026. [Online]. Available: \url{https://chatgpt.com}
+\end{thebibliography}
+
+% =====================================================================
+\clearpage
+\onecolumn
+\section*{\centering\normalfont\footnotesize\scshape Appendix A: Complete Test Results}
+\begin{table}[!h]
+\centering
+\caption{All 21 automated test results (output of \code{05\_tests.sql})}
+\label{tab:testsall}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{@{}>{\raggedleft\arraybackslash}p{0.22in} >{\raggedright\arraybackslash}p{0.5in} >{\raggedright\arraybackslash}p{1.75in} >{\raggedright\arraybackslash}p{1.9in} >{\raggedright\arraybackslash}p{1.9in} >{\raggedright\arraybackslash}p{0.38in}@{}}
+\toprule
+\textbf{No.} & \textbf{Type} & \textbf{Test case} & \textbf{Expected result} & \textbf{Actual result} & \textbf{Status}\\
+\midrule
+\input{tests_all.tex}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{\centering\normalfont\footnotesize\scshape Appendix B: Reproducing the Results}
+\noindent\small Install PostgreSQL 16, clone the repository \url{https://github.com/Ihuoma-mp3/Group1_CSCE5350_FA26}, and run \code{./run\_all.sh} (or follow the step-by-step \code{psql} commands in \code{README.md}). The final line printed is \code{ALL TESTS PASSED}. The SQL files are in \code{sql/}, the experiments in \code{scripts/}, and the captured outputs and this report's sources are in \code{docs/}.
+
+\end{document}

@@ -1,0 +1,67 @@
+Pager usage is off.
+1. Create and assign a help-desk ticket
+BEGIN
+ ticket_id |         title         | status | technician 
+-----------+-----------------------+--------+------------
+        13 | Demo: printer offline | Open   | 
+(1 row)
+
+ assignment_id 
+---------------
+            12
+(1 row)
+
+ ticket_id |         title         |   status    |  technician  
+-----------+-----------------------+-------------+--------------
+        13 | Demo: printer offline | In Progress | Maria Santos
+(1 row)
+
+2. See how assignment affects technician workload
+  full_name   | open_tickets 
+--------------+--------------
+ Chen Wu      |            3
+ Maria Santos |            2
+ Raj Patel    |            1
+ Alex Rivera  |            0
+(4 rows)
+
+3. Try closing a ticket without a resolution
+SAVEPOINT
+psql:.work/final/helpdesk/scripts/presentation_demo.sql:24: ERROR:  Ticket 13 cannot be closed without a recorded resolution
+CONTEXT:  PL/pgSQL function fn_require_resolution_to_close() line 5 at RAISE
+SQL statement "UPDATE tickets SET status = 'Closed', closed_at = now()
+     WHERE ticket_id = p_ticket_id"
+PL/pgSQL function close_ticket(integer) line 11 at SQL statement
+ROLLBACK
+Expected: PostgreSQL rejected closure because no resolution exists.
+ ticket_id |   status    |  technician  
+-----------+-------------+--------------
+        13 | In Progress | Maria Santos
+(1 row)
+
+4. Record the fix, close the ticket and show its audit trail
+ resolution_id 
+---------------
+             7
+(1 row)
+
+ close_ticket 
+--------------
+ 
+(1 row)
+
+ ticket_id | status | has_closed_at 
+-----------+--------+---------------
+        13 | Closed | t
+(1 row)
+
+ old_status  | new_status  
+-------------+-------------
+             | Open
+ Open        | In Progress
+ In Progress | Resolved
+ Resolved    | Closed
+(4 rows)
+
+ROLLBACK
+Demo changes rolled back. The sample rows are ready for another rehearsal.

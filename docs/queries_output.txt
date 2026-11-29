@@ -1,0 +1,97 @@
+--- Q1 (JOIN): every ticket with submitter, asset, and current technician
+ ticket_id |               title                | priority |   status    | submitted_by  | asset_tag |  technician  
+-----------+------------------------------------+----------+-------------+---------------+-----------+--------------
+         1 | Laptop will not boot               | High     | Closed      | Alice Johnson | LAP-1001  | 
+         2 | Printer jams on every page         | Medium   | Closed      | Brian Lee     | PRN-2001  | 
+         3 | Cannot reset account password      | Medium   | Closed      | Carla Gomez   |           | 
+         4 | Laptop battery drains fast         | Low      | In Progress | Daniel Kim    | LAP-1001  | Maria Santos
+         5 | Wi-Fi drops in conference room     | High     | Closed      | Alice Johnson | NET-3001  | 
+         6 | Billing portal login error         | Critical | In Progress | Evelyn Brooks |           | Chen Wu
+         7 | Software license expired           | Medium   | Resolved    | Daniel Kim    | SW-4001   | Chen Wu
+         8 | Printer shows out-of-toner message | Low      | Closed      | Brian Lee     | PRN-2001  | 
+         9 | Request access to shared drive     | Low      | Open        | Carla Gomez   |           | 
+        10 | Laptop screen flickering           | Medium   | In Progress | Daniel Kim    | LAP-1002  | Raj Patel
+        11 | Laptop overheating                 | Medium   | Open        | Alice Johnson | LAP-1001  | 
+        12 | Cannot download invoices           | High     | In Progress | Evelyn Brooks |           | Chen Wu
+(12 rows)
+
+--- Q2 (AGGREGATION): ticket count by status
+   status    | tickets 
+-------------+---------
+ Open        |       2
+ In Progress |       4
+ Resolved    |       1
+ Closed      |       5
+(4 rows)
+
+--- Q3 (AGGREGATION + LEFT JOIN): technician workload, including technicians with none
+  full_name   | is_active | open_tickets 
+--------------+-----------+--------------
+ Chen Wu      | t         |            3
+ Maria Santos | t         |            1
+ Raj Patel    | t         |            1
+ Alex Rivera  | f         |            0
+(4 rows)
+
+--- Q4 (AGGREGATION): average hours to close, by priority
+ priority | closed_tickets | avg_hours_to_close 
+----------+----------------+--------------------
+ High     |              2 |               42.4
+ Medium   |              2 |               26.0
+ Low      |              1 |                2.5
+(3 rows)
+
+--- Q5 (AGGREGATION + HAVING): assets with at least 2 tickets
+ asset_tag | asset_type | tickets 
+-----------+------------+---------
+ LAP-1001  | Laptop     |       3
+ PRN-2001  | Printer    |       2
+(2 rows)
+
+--- Q6 (SUBQUERY): open or in-progress tickets with no current technician
+ ticket_id |             title              | priority 
+-----------+--------------------------------+----------
+         9 | Request access to shared drive | Low
+        11 | Laptop overheating             | Medium
+(2 rows)
+
+--- Q7 (CTE): technicians whose workload is above the average workload
+ full_name | open_tickets 
+-----------+--------------
+ Chen Wu   |            3
+(1 row)
+
+--- Q8 (VIEW): the open-ticket board, highest priority first
+ ticket_id |             title              | priority |   status    |  technician  
+-----------+--------------------------------+----------+-------------+--------------
+         6 | Billing portal login error     | Critical | In Progress | Chen Wu
+        12 | Cannot download invoices       | High     | In Progress | Chen Wu
+         7 | Software license expired       | Medium   | Resolved    | Chen Wu
+        10 | Laptop screen flickering       | Medium   | In Progress | Raj Patel
+        11 | Laptop overheating             | Medium   | Open        | 
+         4 | Laptop battery drains fast     | Low      | In Progress | Maria Santos
+         9 | Request access to shared drive | Low      | Open        | 
+(7 rows)
+
+--- Q9 (AUDIT): full status history of ticket 5 (the reassigned ticket)
+ history_id | old_status  | new_status  
+------------+-------------+-------------
+          5 |             | Open
+         17 | Open        | In Progress
+         26 | In Progress | Resolved
+         32 | Resolved    | Closed
+(4 rows)
+
+--- Q10 (JOIN): technicians assigned to ticket 5 over time
+  full_name  |     assigned_at     |    unassigned_at    
+-------------+---------------------+---------------------
+ Alex Rivera | 2026-11-04 11:30:00 | 2026-11-05 09:00:00
+ Raj Patel   | 2026-11-05 09:00:00 | 2026-11-06 17:00:00
+(2 rows)
+
+--- Q11 (JOIN + AGGREGATION): average hours from creation to resolution
+ tickets_with_resolution | avg_hours_to_resolution 
+-------------------------+-------------------------
+                       6 |                   27.25
+(1 row)
+

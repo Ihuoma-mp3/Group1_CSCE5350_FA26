@@ -1,0 +1,79 @@
+--- Op 1 (INSERT): register a new employee
+ user_id |  full_name   
+---------+--------------
+       7 | Grace Turner
+(1 row)
+
+INSERT 0 1
+--- Op 2 (INSERT via function): the new user reports a monitor problem
+ new_ticket_id 
+---------------
+            13
+(1 row)
+
+--- Op 3 (UPDATE): raise the new ticket's priority
+ ticket_id | priority | status 
+-----------+----------+--------
+        13 | High     | Open
+(1 row)
+
+UPDATE 1
+--- Op 4 (TRANSACTION, commits): assign -> resolve -> close in one unit of work
+BEGIN
+ assignment_id 
+---------------
+            12
+(1 row)
+
+ resolution_id 
+---------------
+             7
+(1 row)
+
+ close_ticket 
+--------------
+ 
+(1 row)
+
+COMMIT
+ ticket_id | status | has_closed_at 
+-----------+--------+---------------
+        13 | Closed | t
+(1 row)
+
+ old_status  | new_status  
+-------------+-------------
+             | Open
+ Open        | In Progress
+ In Progress | Resolved
+ Resolved    | Closed
+(4 rows)
+
+--- Op 5 (TRANSACTION, rolls back): reassigning ticket 4 to inactive technician 4 must fail
+BEGIN
+psql:sql/04_operations_demo.sql:34: ERROR:  Technician 4 is inactive and cannot receive new assignments
+CONTEXT:  PL/pgSQL function fn_technician_must_be_active() line 4 at RAISE
+SQL statement "INSERT INTO assignments (ticket_id, technician_id)
+    VALUES (p_ticket_id, p_technician_id)
+    RETURNING assignment_id"
+PL/pgSQL function assign_ticket(integer,integer) line 18 at SQL statement
+ROLLBACK
+    Ticket 4 must still be assigned to its original technician:
+ current_technician | unassigned_at 
+--------------------+---------------
+ Maria Santos       | 
+(1 row)
+
+--- Op 6 (BUSINESS RULE): closing ticket 9 without a resolution must fail
+psql:sql/04_operations_demo.sql:43: ERROR:  Ticket 9 cannot be closed without a recorded resolution
+CONTEXT:  PL/pgSQL function fn_require_resolution_to_close() line 5 at RAISE
+--- Op 7 (DELETE blocked): a user who still has tickets cannot be deleted
+psql:sql/04_operations_demo.sql:46: ERROR:  update or delete on table "users" violates foreign key constraint "tickets_user_id_fkey" on table "tickets"
+DETAIL:  Key (user_id)=(7) is still referenced from table "tickets".
+--- Op 8 (DELETE allowed): a user with no tickets can be deleted
+ user_id |  full_name   
+---------+--------------
+       6 | Farid Hassan
+(1 row)
+
+DELETE 1

@@ -1,0 +1,22 @@
+test_id,category,test_name,expected,actual,status
+1,Normal,Sample data loads,"6 users, 4 technicians, 6 assets, 12 tickets","6 users, 4 technicians, 6 assets, 12 tickets",Pass
+2,Normal,Technician workload report,"Alex Rivera=0, Chen Wu=3, Maria Santos=1, Raj Patel=1","Alex Rivera=0, Chen Wu=3, Maria Santos=1, Raj Patel=1",Pass
+3,Normal,Find tickets with no technician,"Tickets 9, 11","Tickets 9, 11",Pass
+4,Normal,Create a valid ticket,Status Open and 1 history row,Status Open and 1 history row,Pass
+5,Normal,Assign ticket to an active technician,Status In Progress and 1 active assignment,Status In Progress and 1 active assignment,Pass
+6,Normal,Reassign a ticket,"Technician 2 active, 2 assignments kept, 1 active","Technician 2 active, 2 assignments kept, 1 active",Pass
+7,Normal,Resolve and close a ticket,"Closed with closing time, 1 resolution, 0 active assignments","Closed with closing time, 1 resolution, 0 active assignments",Pass
+8,Normal,Status history records the whole lifecycle,Open > In Progress > Resolved > Closed,Open > In Progress > Resolved > Closed,Pass
+9,Normal,Ticket without an asset is accepted,Ticket created with no asset,Ticket created with no asset,Pass
+10,Invalid,Close a ticket without a resolution,Rejected by business-rule trigger,Rejected (SQLSTATE 23514),Pass
+11,Invalid,Create a ticket for a user that does not exist,Rejected by foreign key,Rejected (SQLSTATE 23503),Pass
+12,Invalid,Delete a user who still has tickets,Rejected by foreign key (RESTRICT),Rejected (SQLSTATE 23503),Pass
+13,Invalid,Register a user with a duplicate email,Rejected by UNIQUE constraint,Rejected (SQLSTATE 23505),Pass
+14,Invalid,Add a second active assignment to one ticket,Rejected by partial unique index,Rejected (SQLSTATE 23505),Pass
+15,Invalid,Assign a ticket to an inactive technician,Rejected by trigger,Rejected (SQLSTATE 23514),Pass
+16,Invalid,Failed reassignment leaves no partial change,Ticket 4 still has exactly 1 active assignment (technician 1),Ticket 4 has 1 active assignment (technician 1),Pass
+17,Invalid,Use a priority outside the allowed list,Rejected by CHECK constraint,Rejected (SQLSTATE 23514),Pass
+18,Invalid,Record a second resolution for one ticket,Rejected by UNIQUE constraint,Rejected (SQLSTATE 23505),Pass
+19,Invalid,Assign a ticket that is already closed,Rejected by function check,Rejected (SQLSTATE P0001),Pass
+20,Invalid,Create a ticket with no title,Rejected by NOT NULL,Rejected (SQLSTATE 23502),Pass
+21,Invalid,Remove the closing time of a closed ticket,Rejected by CHECK constraint,Rejected (SQLSTATE 23514),Pass
